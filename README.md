@@ -1,52 +1,235 @@
-# Regularized MLP for Network Intrusion Detection: NSL-KDD paper re-implemented on UNSW-NB15
+# Regularized MLP for Network Intrusion Detection
 
-Course project (Deep Learning). We re-implement the regularized MLP from
-Ismael (2026), "Generalization-Aware Evaluation of a Regularized Multi-Layer Perceptron for
-Binary Network Intrusion Detection on NSL-KDD", *Ingenierie des Systemes d'Information* 31(9), 3189-3199,
-https://doi.org/10.18280/isi.310926, and apply it to **UNSW-NB15** (binary: Normal vs Attack).
+### Reproducing a Research Paper on the UNSW-NB15 Dataset
 
-## Repository layout
-```
+A Deep Learning course project that re-implements a **Regularized Multi-Layer Perceptron (MLP)** proposed in a research paper and evaluates its performance on the **UNSW-NB15 Network Intrusion Detection Dataset**.
+
+The project focuses on binary network traffic classification, distinguishing between:
+
+- **Normal:** Legitimate network traffic.
+- **Attack:** Malicious or suspicious network traffic.
+
+---
+
+## Research Paper
+
+This project is based on the following research paper:
+
+**Ismael (2026).** *Generalization-Aware Evaluation of a Regularized Multi-Layer Perceptron for Binary Network Intrusion Detection on NSL-KDD.*
+
+- Journal: Ingenierie des Systemes d'Information
+- Volume: 31(9)
+- Pages: 3189–3199
+- DOI: [10.18280/isi.310926](https://doi.org/10.18280/isi.310926)
+
+The original MLP architecture is re-implemented and applied to a different dataset, UNSW-NB15, to evaluate its generalization and classification performance.
+
+---
+
+## Project Structure
+
+```text
 .
-├── nids_mlp.py          # full pipeline (data, models, training, evaluation, plots)
+├── nids_mlp.py
 ├── requirements.txt
 ├── README.md
-├── data/                # put the CSV files here (see below)
-├── results/             # created by the script
-└── report/              # report + presentation
+├── data/
+│   ├── UNSW_NB15_training-set.csv
+│   └── UNSW_NB15_testing-set.csv
+├── results/
+│   └── Generated evaluation results
+└── report/
+    └── Project report and presentation
 ```
 
-## Data
-Download from the UNSW-NB15 page (https://research.unsw.edu.au/projects/unsw-nb15-dataset),
-"training-set" and "testing-set" CSV files, and place them in `data/`:
-- `UNSW_NB15_training-set.csv`  (175,341 rows)
-- `UNSW_NB15_testing-set.csv`   (82,332 rows)
+---
 
-## How to run
+## Dataset
+
+**UNSW-NB15 Dataset**
+
+The dataset is provided by the Australian Centre for Cyber Security (ACCS) at UNSW Canberra.
+
+Download it from the official source:
+
+[UNSW-NB15 Dataset – Official Website](https://research.unsw.edu.au/projects/unsw-nb15-dataset)
+
+Download the following two CSV files:
+
+| File | Number of Records |
+|---|---:|
+| `UNSW_NB15_training-set.csv` | 175,341 |
+| `UNSW_NB15_testing-set.csv` | 82,332 |
+
+Place both files inside the `data/` directory before running the project.
+
+---
+
+## Installation & Setup
+
+### 1. Clone the Repository
+
+```bash
+git clone <repository-url>
+cd <repository-folder>
+```
+
+### 2. Create a Virtual Environment
+
 ```bash
 python -m venv .venv
-# Windows: .venv\Scripts\activate      Linux/Mac: source .venv/bin/activate
+```
+
+Activate the environment:
+
+**Windows:**
+```bash
+.venv\Scripts\activate
+```
+
+**Linux / macOS:**
+```bash
+source .venv/bin/activate
+```
+
+### 3. Install Dependencies
+
+```bash
 pip install -r requirements.txt
+```
+
+### 4. Prepare the Dataset
+
+Download the required CSV files and place them in the `data/` directory.
+
+### 5. Run the Project
+
+```bash
 python nids_mlp.py
 ```
-Optional environment variables: `DATA_DIR` (default `data`), `OUT_DIR` (default `results`),
-`SEEDS` (default `42,1,2,3,4`), `EPOCHS` (default `100`), `DEDUP` (default `1`).
-Quick test: `SEEDS=42 EPOCHS=2 python nids_mlp.py` (on Windows PowerShell: `$env:SEEDS="42"; $env:EPOCHS="2"; python nids_mlp.py`).
 
-## What the script does
-1. Drops `id`, `attack_cat`, `label` from the features (`attack_cat` and `label` leak the target).
-2. Removes duplicate rows from the training file only (the official test file is untouched).
-3. Stratified 70/15/15 split of the training file into train / validation / internal hold-out (seed 42).
-4. Fits StandardScaler (numeric) and OneHotEncoder (`proto`, `service`, `state`) on the train part only.
-5. Trains the paper's MLP (256-128-64-32, BN, LeakyReLU 0.3, Dropout 0.4/0.3/0.3, L2 1e-3, Adam 1e-3,
-   batch 256, early stopping, ReduceLROnPlateau, class weights) and a simple baseline, for 5 seeds.
-6. Evaluates on the internal hold-out and the official test set; threshold sweep on the official test set.
+---
 
-## Outputs (in `results/`)
-`summary_mean_std.csv`, `all_runs.csv`, `threshold_sweep_test.csv`, `class_report_*.txt`,
-`curves_*.png`, `cm_*.png`, `config.json`.
+## Methodology
 
-## Team contributions
-| Member | Contribution |
+The project follows a structured machine learning pipeline:
+
+### 1. Data Preprocessing
+
+- Removes `id`, `attack_cat`, and `label` from the input features to prevent target leakage.
+- Removes duplicate records from the training dataset only.
+- Keeps the official testing dataset unchanged.
+- Uses a stratified 70% / 15% / 15% split of the training data for training, validation, and internal hold-out evaluation.
+
+### 2. Feature Engineering
+
+- Applies `StandardScaler` to numerical features.
+- Applies `OneHotEncoder` to categorical features:
+  - `proto`
+  - `service`
+  - `state`
+- Fits preprocessing transformations on the training subset only to prevent data leakage.
+
+### 3. Model Architecture
+
+The main model reproduces the regularized MLP architecture described in the research paper.
+
+| Component | Configuration |
 |---|---|
-| ... | ... |
+| Hidden Layers | 256 → 128 → 64 → 32 |
+| Batch Normalization | Enabled |
+| Activation Function | LeakyReLU (0.3) |
+| Dropout | 0.4 / 0.3 / 0.3 |
+| L2 Regularization | 0.001 |
+| Optimizer | Adam |
+| Learning Rate | 0.001 |
+| Batch Size | 256 |
+| Early Stopping | Enabled |
+| Learning Rate Scheduler | ReduceLROnPlateau |
+| Class Weights | Enabled |
+
+A simple baseline model is also trained for performance comparison.
+
+### 4. Model Training
+
+- Trains both models using five different random seeds.
+- Uses early stopping to reduce overfitting.
+- Applies class weighting to handle class imbalance.
+- Uses ReduceLROnPlateau to adjust the learning rate during training.
+
+### 5. Model Evaluation
+
+Both models are evaluated using:
+
+- Internal hold-out dataset.
+- Official UNSW-NB15 testing dataset.
+- Multiple classification metrics.
+- Classification reports.
+- Confusion matrices.
+- Training and validation learning curves.
+
+A threshold sweep is also performed on the official test set to analyze classification performance at different decision thresholds.
+
+---
+
+## Configuration
+
+The script supports the following environment variables:
+
+| Variable | Default | Description |
+|---|---|---|
+| `DATA_DIR` | `data` | Dataset directory |
+| `OUT_DIR` | `results` | Output directory |
+| `SEEDS` | `42,1,2,3,4` | Random seeds |
+| `EPOCHS` | `100` | Maximum training epochs |
+| `DEDUP` | `1` | Enable or disable training data deduplication |
+
+### Quick Test
+
+To run a quick experiment with one seed and two epochs:
+
+**Windows PowerShell:**
+
+```powershell
+$env:SEEDS="42"
+$env:EPOCHS="2"
+python nids_mlp.py
+```
+
+**Linux / macOS:**
+
+```bash
+SEEDS=42 EPOCHS=2 python nids_mlp.py
+```
+
+---
+
+## Results
+
+All generated outputs are saved automatically in the `results/` directory.
+
+| File | Description |
+|---|---|
+| `summary_mean_std.csv` | Mean and standard deviation of evaluation metrics |
+| `all_runs.csv` | Results of all experimental runs |
+| `threshold_sweep_test.csv` | Performance across different classification thresholds |
+| `class_report_*.txt` | Classification reports |
+| `curves_*.png` | Training and validation curves |
+| `cm_*.png` | Confusion matrix visualizations |
+| `config.json` | Experiment configuration |
+
+---
+
+## Technologies Used
+
+- Python
+- Deep Learning
+- Multi-Layer Perceptron (MLP)
+- UNSW-NB15 Dataset
+- Data Preprocessing
+- Feature Engineering
+- Model Evaluation
+- Regularization Techniques
+
+
+The objective is to reproduce an existing research approach, adapt it to a different network intrusion detection dataset, and investigate its classification performance and generalization capabilities.
