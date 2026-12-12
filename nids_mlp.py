@@ -1,8 +1,3 @@
-"""
-Re-implementation of the regularized MLP from Ismael (2026) on UNSW-NB15.
-Paper: "Generalization-Aware Evaluation of a Regularized MLP for Binary NIDS on NSL-KDD".
-
-"""
 import os
 import json
 import joblib
@@ -50,14 +45,10 @@ def load_data():
     test_off = pd.read_csv(os.path.join(DATA_DIR, "UNSW_NB15_testing-set.csv"))
 
     if DEDUP_TRAIN:
-        # Duplicates inside the training file can land in both train and hold-out
-        # after the random split, which inflates the internal score (leakage).
-        # NSL-KDD (the paper's dataset) is already de-duplicated, so we do the same.
         feature_cols = [c for c in train_full.columns if c != "id"]
         before = len(train_full)
         train_full = train_full.drop_duplicates(subset=feature_cols).reset_index(drop=True)
         print(f"De-duplicated training file: {before} -> {len(train_full)} rows")
-    # The official test file is NEVER modified.
 
     y_full = train_full["label"].values
     X_full = train_full.drop(columns=DROP_COLS)
@@ -76,7 +67,7 @@ def split_and_preprocess(X_full, y_full, X_test):
     num_cols = [c for c in X_tr.columns if c not in CAT_COLS]
     pre = ColumnTransformer(
         [("num", StandardScaler(), num_cols),
-         # handle_unknown="ignore": the official test set has states (ACC, CLO) never seen in training
+         # handle_unknown="ignore"
          ("cat", OneHotEncoder(handle_unknown="ignore"), CAT_COLS)],
         sparse_threshold=0.0)                        # force dense output
     pre.fit(X_tr)                                    # fit on TRAIN ONLY
@@ -109,7 +100,7 @@ def build_paper_mlp(input_dim):
 
 
 def build_baseline(input_dim):
-    """Simple MLP from the course: 2 hidden layers, ReLU, no BN / dropout / L2."""
+    """Simple MLP : 2 hidden layers, ReLU, no BN / dropout / L2."""
     inp = keras.Input(shape=(input_dim,))
     x = layers.Dense(64, activation="relu")(inp)
     x = layers.Dense(32, activation="relu")(x)
@@ -147,7 +138,6 @@ def metrics_at(y, p, thr=0.5):
                 auc=roc_auc_score(y, p),
                 tn=int(tn), fp=int(fp), fn=int(fn), tp=int(tp))
 
-#karim
 def plot_history(hist, name):
     fig, ax = plt.subplots(1, 2, figsize=(10, 4))
     ax[0].plot(hist["accuracy"], label="train"); ax[0].plot(hist["val_accuracy"], 
@@ -171,3 +161,82 @@ def plot_confusion(m, name, split):
     fig.tight_layout(); fig.savefig(os.path.join(OUT_DIR, f"cm_{name}_{split}.png"), 
 dpi=150)
     plt.close(fig)
+
+
+
+# --------------------------------------------------------------------------
+# Main
+# --------------------------------------------------------------------------
+def main():
+    X_full, y_full, X_test, y_test = load_data()
+    data, preprocessor = split_and_preprocess(X_full, y_full, X_test)
+
+    # class weights computed from OUR training labels with the paper's formula
+    # w_c = n_samples / (n_classes * n_c)
+    cw = compute_class_weight("balanced", classes=np.array([0, 1]), y=data["y_tr"])
+    class_weight = {0: float(cw[0]), 1: float(cw[1])}
+    print("Class weights:", class_weight)
+
+    models = {"paper_mlp": build_paper_mlp, "baseline": build_baseline}
+    rows, sweeps = [], []
+
+    for name, builder in models.items():
+        for seed in SEEDS:
+            print(f"--- {name} | seed {seed}")
+            model, hist = train_model(builder, data, seed, class_weight)
+            if name == "paper_mlp" and seed == 42:
+                os.makedirs("artifacts", exist_ok=True)
+                model.save(os.path.join("artifacts", "paper_mlp.keras"))
+                joblib.dump(preprocessor, os.path.join("artifacts", "preprocessor.joblib"))
+            p_hold = model.predict(data["X_hold"], batch_size=2048, verbose=0).ravel()
+            p_val = model.predict(data["X_val"], batch_size=2048, verbose=0).ravel()
+            p_test = model.predict(X_test_arr := data["X_test"], batch_size=2048, verbose=0).ravel()
+
+            m_hold = metrics_at(data["y_hold"], p_hold)
+            m_test = metrics_at(y_test, p_test)
+            rows.append(dict(model=name, seed=seed, split="internal_holdout",
+                             epochs=len(hist["loss"]), **m_hold))
+            rows.append(dict(model=name, seed=seed, split="official_test",
+                             epochs=len(hist["loss"]), **m_test))
+            for t in THRESHOLDS:
+                sweeps.append(dict(model=name, seed=seed, threshold=t,
+                                   **{k: v for k, v in metrics_at(data["y_val"], p_val, t).items()
+                                      if k in ("precision", "recall", "f1", "acc")}))
+            print(f"    hold acc={m_hold['acc']:.4f} rec={m_hold['recall']:.4f} | "
+                  f"test acc={m_test['acc']:.4f} rec={m_test['recall']:.4f} auc={m_test['auc']:.4f}")
+
+            if seed == SEEDS[0]:                      # reference run: curves + confusion matrices
+                plot_history(hist, name)
+                plot_confusion(m_hold, name, "holdout")
+                plot_confusion(m_test, name, "test")
+                for split, y_true, p in [("holdout", data["y_hold"], p_hold),
+                                         ("test", y_test, p_test)]:
+                    rep = classification_report(y_true, (p >= 0.5).astype(int),
+                                                target_names=["Normal", "Attack"], digits=4)
+                    with open(os.path.join(OUT_DIR, f"class_report_{name}_{split}.txt"), "w") as fh:
+                        fh.write(rep)
+                if name == "paper_mlp":
+                    model.summary()
+
+    df = pd.DataFrame(rows)
+    df.to_csv(os.path.join(OUT_DIR, "all_runs.csv"), index=False)
+    metric_cols = ["acc", "precision", "recall", "f1", "auc"]
+    summary = df.groupby(["model", "split"])[metric_cols].agg(["mean", "std"]).round(4)
+    summary.to_csv(os.path.join(OUT_DIR, "summary_mean_std.csv"))
+    print("\n=== Mean / std over seeds ===")
+    print(summary.to_string())
+
+    sw = pd.DataFrame(sweeps).groupby(["model", "threshold"])[
+        ["precision", "recall", "f1", "acc"]].mean().round(4)
+    sw.to_csv(os.path.join(OUT_DIR, "threshold_sweep_val.csv"))
+    print("\n=== Threshold sweep on validation (mean over seeds) ===")
+    print(sw.to_string())
+
+    with open(os.path.join(OUT_DIR, "config.json"), "w") as f:
+        json.dump(dict(seeds=SEEDS, split_seed=SPLIT_SEED, dedup_train=DEDUP_TRAIN,
+                       class_weight=class_weight, batch_size=BATCH_SIZE, lr=LR, l2=L2,
+                       leaky_alpha=LEAKY_ALPHA, max_epochs=MAX_EPOCHS), f, indent=2)
+
+
+if __name__ == "__main__":
+    main()    
