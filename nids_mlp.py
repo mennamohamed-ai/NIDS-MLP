@@ -45,3 +45,47 @@ THRESHOLDS = [0.1, 0.3, 0.5, 0.7, 0.9]
 
 os.makedirs(OUT_DIR, exist_ok=True)
 
+def load_data():
+    train_full = pd.read_csv(os.path.join(DATA_DIR, "UNSW_NB15_training-set.csv"))
+    test_off = pd.read_csv(os.path.join(DATA_DIR, "UNSW_NB15_testing-set.csv"))
+
+    if DEDUP_TRAIN:
+        # Duplicates inside the training file can land in both train and hold-out
+        # after the random split, which inflates the internal score (leakage).
+        # NSL-KDD (the paper's dataset) is already de-duplicated, so we do the same.
+        feature_cols = [c for c in train_full.columns if c != "id"]
+        before = len(train_full)
+        train_full = train_full.drop_duplicates(subset=feature_cols).reset_index(drop=True)
+        print(f"De-duplicated training file: {before} -> {len(train_full)} rows")
+    # The official test file is NEVER modified.
+
+    y_full = train_full["label"].values
+    X_full = train_full.drop(columns=DROP_COLS)
+    y_test = test_off["label"].values
+    X_test = test_off.drop(columns=DROP_COLS)
+    return X_full, y_full, X_test, y_test
+
+
+def split_and_preprocess(X_full, y_full, X_test):
+    # 70% train, 15% validation, 15% internal hold-out (stratified)
+    X_tr, X_tmp, y_tr, y_tmp = train_test_split(
+        X_full, y_full, test_size=0.30, stratify=y_full, random_state=SPLIT_SEED)
+    X_val, X_hold, y_val, y_hold = train_test_split(
+        X_tmp, y_tmp, test_size=0.50, stratify=y_tmp, random_state=SPLIT_SEED)
+
+    num_cols = [c for c in X_tr.columns if c not in CAT_COLS]
+    pre = ColumnTransformer(
+        [("num", StandardScaler(), num_cols),
+         # handle_unknown="ignore": the official test set has states (ACC, CLO) never seen in training
+         ("cat", OneHotEncoder(handle_unknown="ignore"), CAT_COLS)],
+        sparse_threshold=0.0)                        # force dense output
+    pre.fit(X_tr)                                    # fit on TRAIN ONLY
+    f = lambda X: pre.transform(X).astype("float32")
+    data = dict(X_tr=f(X_tr), y_tr=y_tr, X_val=f(X_val), y_val=y_val,
+                X_hold=f(X_hold), y_hold=y_hold, X_test=f(X_test))
+    print("Input dimension after encoding:", data["X_tr"].shape[1])
+    print("Sizes  train/val/hold:", len(y_tr), len(y_val), len(y_hold))
+    print("Attack ratio  train: %.3f  val: %.3f  hold: %.3f" %
+          (y_tr.mean(), y_val.mean(), y_hold.mean()))
+    return data, pre
+
