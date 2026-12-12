@@ -89,3 +89,29 @@ def split_and_preprocess(X_full, y_full, X_test):
           (y_tr.mean(), y_val.mean(), y_hold.mean()))
     return data, pre
 
+# --------------------------------------------------------------------------
+# Models
+# --------------------------------------------------------------------------
+def build_paper_mlp(input_dim):
+    """256-128-64-32 MLP. Dense(+L2) -> BN -> LeakyReLU -> Dropout (first 3 blocks)."""
+    reg = lambda: regularizers.l2(L2)
+    inp = keras.Input(shape=(input_dim,))
+    x = inp
+    for units, drop in [(256, 0.4), (128, 0.3), (64, 0.3)]:
+        x = layers.Dense(units, kernel_regularizer=reg())(x)
+        x = layers.BatchNormalization()(x)
+        x = layers.LeakyReLU(LEAKY_ALPHA)(x)
+        x = layers.Dropout(drop)(x)
+    x = layers.Dense(32, kernel_regularizer=reg())(x)    # 4th layer: no BN, no dropout
+    x = layers.LeakyReLU(LEAKY_ALPHA)(x)
+    out = layers.Dense(1, activation="sigmoid")(x)
+    return keras.Model(inp, out, name="paper_mlp")
+
+
+def build_baseline(input_dim):
+    """Simple MLP from the course: 2 hidden layers, ReLU, no BN / dropout / L2."""
+    inp = keras.Input(shape=(input_dim,))
+    x = layers.Dense(64, activation="relu")(inp)
+    x = layers.Dense(32, activation="relu")(x)
+    out = layers.Dense(1, activation="sigmoid")(x)
+    return keras.Model(inp, out, name="baseline_mlp")
