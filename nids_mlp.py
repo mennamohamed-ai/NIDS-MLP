@@ -146,3 +146,28 @@ def metrics_at(y, p, thr=0.5):
                 f1=f1_score(y, pred),
                 auc=roc_auc_score(y, p),
                 tn=int(tn), fp=int(fp), fn=int(fn), tp=int(tp))
+
+#karim
+def plot_history(hist, name):
+    fig, ax = plt.subplots(1, 2, figsize=(10, 4))
+    ax[0].plot(hist["accuracy"], label="train"); ax[0].plot(hist["val_accuracy"], 
+label="val")
+    ax[0].set_title(f"{name}: accuracy"); ax[0].set_xlabel("epoch"); ax[0].legend()
+    ax[1].plot(hist["loss"], label="train"); ax[1].plot(hist["val_loss"], label="val")
+    ax[1].set_title(f"{name}: loss"); ax[1].set_xlabel("epoch"); ax[1].legend()
+    fig.tight_layout(); fig.savefig(os.path.join(OUT_DIR, f"curves_{name}.png"), dpi=150)
+    plt.close(fig)
+def plot_confusion(m, name, split):
+    cm = np.array([[m["tn"], m["fp"]], [m["fn"], m["tp"]]])
+    fig, ax = plt.subplots(figsize=(4, 3.5))
+    ax.imshow(cm, cmap="Blues")
+    for i in range(2):
+        for j in range(2):
+            ax.text(j, i, f"{cm[i, j]:,}", ha="center", va="center",
+                    color="white" if cm[i, j] > cm.max() / 2 else "black")
+    ax.set_xticks([0, 1]); ax.set_xticklabels(["Pred Normal", "Pred Attack"])
+    ax.set_yticks([0, 1]); ax.set_yticklabels(["Actual Normal", "Actual Attack"])
+    ax.set_title(f"{name} on {split}")
+    fig.tight_layout(); fig.savefig(os.path.join(OUT_DIR, f"cm_{name}_{split}.png"), 
+dpi=150)
+    plt.close(fig)
