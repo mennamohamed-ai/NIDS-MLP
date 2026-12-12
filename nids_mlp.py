@@ -115,3 +115,34 @@ def build_baseline(input_dim):
     x = layers.Dense(32, activation="relu")(x)
     out = layers.Dense(1, activation="sigmoid")(x)
     return keras.Model(inp, out, name="baseline_mlp")
+
+def train_model(builder, data, seed, class_weight):
+    keras.utils.set_random_seed(seed)
+    model = builder(data["X_tr"].shape[1])
+    model.compile(optimizer=keras.optimizers.Adam(learning_rate=LR),
+                  loss="binary_crossentropy", metrics=["accuracy"])
+    callbacks = [
+        keras.callbacks.EarlyStopping(monitor="val_loss", patience=10,
+                                      restore_best_weights=True),
+        keras.callbacks.ReduceLROnPlateau(monitor="val_loss", factor=0.5,
+                                          patience=5, min_lr=1e-5),
+    ]
+    hist = model.fit(data["X_tr"], data["y_tr"],
+                     validation_data=(data["X_val"], data["y_val"]),
+                     epochs=MAX_EPOCHS, batch_size=BATCH_SIZE,
+                     class_weight=class_weight, callbacks=callbacks, verbose=0)
+    return model, hist.history
+
+
+# --------------------------------------------------------------------------
+# Evaluation
+# --------------------------------------------------------------------------
+def metrics_at(y, p, thr=0.5):
+    pred = (p >= thr).astype(int)
+    tn, fp, fn, tp = confusion_matrix(y, pred, labels=[0, 1]).ravel()
+    return dict(acc=accuracy_score(y, pred),
+                precision=precision_score(y, pred, zero_division=0),
+                recall=recall_score(y, pred),
+                f1=f1_score(y, pred),
+                auc=roc_auc_score(y, p),
+                tn=int(tn), fp=int(fp), fn=int(fn), tp=int(tp))
