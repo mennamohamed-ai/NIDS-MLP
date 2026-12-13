@@ -129,5 +129,5 @@ Threshold sweep on the validation set (mean over 5 seeds) :
 | Menna Mohamed | Selected the UNSW-NB15 dataset, configured imports and hyperparameters, built the multi-seed execution pipeline, saved model artifacts, built the Streamlit demo app, and compiled the final report. |
 | Menna Alaa | Implemented data loading, duplicate removal, stratified 70/15/15 splitting, numerical feature scaling, and categorical one-hot encoding. |
 | Menna Said | Implemented the model training loop (`train_model`) with callbacks and the evaluation metrics computation (`metrics_at`). |
-| Maha Taha | Built the regularized MLP architecture (`build_paper_mlp`) and the baseline MLP model (`build_baseline`). |
+| Maha Taha | Selected the Paper, Built the regularized MLP architecture (`build_paper_mlp`) and the baseline MLP model (`build_baseline`). |
 | Karim Mohamed | Implemented model evaluation visualization, generating training/validation curves and confusion matrices. |
