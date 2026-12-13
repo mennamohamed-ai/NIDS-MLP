@@ -140,8 +140,7 @@ def metrics_at(y, p, thr=0.5):
 
 def plot_history(hist, name):
     fig, ax = plt.subplots(1, 2, figsize=(10, 4))
-    ax[0].plot(hist["accuracy"], label="train"); ax[0].plot(hist["val_accuracy"], 
-label="val")
+    ax[0].plot(hist["accuracy"], label="train"); ax[0].plot(hist["val_accuracy"], label="val")
     ax[0].set_title(f"{name}: accuracy"); ax[0].set_xlabel("epoch"); ax[0].legend()
     ax[1].plot(hist["loss"], label="train"); ax[1].plot(hist["val_loss"], label="val")
     ax[1].set_title(f"{name}: loss"); ax[1].set_xlabel("epoch"); ax[1].legend()
@@ -158,10 +157,41 @@ def plot_confusion(m, name, split):
     ax.set_xticks([0, 1]); ax.set_xticklabels(["Pred Normal", "Pred Attack"])
     ax.set_yticks([0, 1]); ax.set_yticklabels(["Actual Normal", "Actual Attack"])
     ax.set_title(f"{name} on {split}")
-    fig.tight_layout(); fig.savefig(os.path.join(OUT_DIR, f"cm_{name}_{split}.png"), 
-dpi=150)
+    fig.tight_layout(); fig.savefig(os.path.join(OUT_DIR, f"cm_{name}_{split}.png"), dpi=150)
     plt.close(fig)
 
+
+
+def save_summaries(rows, sweeps, class_weight):
+    df = pd.DataFrame(rows)
+    df.to_csv(os.path.join(OUT_DIR, "all_runs.csv"), index=False)
+
+    metric_cols = ["acc", "precision", "recall", "f1", "auc"]
+    summary = df.groupby(["model", "split"])[metric_cols].agg(["mean", "std"]).round(4)
+    summary.to_csv(os.path.join(OUT_DIR, "summary_mean_std.csv"))
+    print("\n=== Mean / std over seeds ===")
+    print(summary.to_string())
+
+    sw = pd.DataFrame(sweeps).groupby(["model", "threshold"])[
+        ["precision", "recall", "f1", "acc"]
+    ].mean().round(4)
+    sw.to_csv(os.path.join(OUT_DIR, "threshold_sweep_val.csv"))
+    print("\n=== Threshold sweep on validation (mean over seeds) ===")
+    print(sw.to_string())
+
+    config_data = {
+        "seeds": SEEDS,
+        "split_seed": SPLIT_SEED,
+        "dedup_train": DEDUP_TRAIN,
+        "class_weight": class_weight,
+        "batch_size": BATCH_SIZE,
+        "lr": LR,
+        "l2": L2,
+        "leaky_alpha": LEAKY_ALPHA,
+        "max_epochs": MAX_EPOCHS,
+    }
+    with open(os.path.join(OUT_DIR, "config.json"), "w") as f:
+        json.dump(config_data, f, indent=2)
 
 
 # Main
@@ -183,59 +213,57 @@ def main():
         for seed in SEEDS:
             print(f"--- {name} | seed {seed}")
             model, hist = train_model(builder, data, seed, class_weight)
-            if name == "paper_mlp" and seed == 42:
-                os.makedirs("artifacts", exist_ok=True)
-                model.save(os.path.join("artifacts", "paper_mlp.keras"))
-                joblib.dump(preprocessor, os.path.join("artifacts", "preprocessor.joblib"))
+
             p_hold = model.predict(data["X_hold"], batch_size=2048, verbose=0).ravel()
             p_val = model.predict(data["X_val"], batch_size=2048, verbose=0).ravel()
-            p_test = model.predict(X_test_arr := data["X_test"], batch_size=2048, verbose=0).ravel()
+            p_test = model.predict(data["X_test"], batch_size=2048, verbose=0).ravel()
 
             m_hold = metrics_at(data["y_hold"], p_hold)
             m_test = metrics_at(y_test, p_test)
-            rows.append(dict(model=name, seed=seed, split="internal_holdout",
-                             epochs=len(hist["loss"]), **m_hold))
-            rows.append(dict(model=name, seed=seed, split="official_test",
-                             epochs=len(hist["loss"]), **m_test))
+
+            row_hold = {"model": name, "seed": seed, "split": "internal_holdout", "epochs": len(hist["loss"])}
+            row_hold.update(m_hold)
+            rows.append(row_hold)
+
+            row_test = {"model": name, "seed": seed, "split": "official_test", "epochs": len(hist["loss"])}
+            row_test.update(m_test)
+            rows.append(row_test)
+
             for t in THRESHOLDS:
-                sweeps.append(dict(model=name, seed=seed, threshold=t,
-                                   **{k: v for k, v in metrics_at(data["y_val"], p_val, t).items()
-                                      if k in ("precision", "recall", "f1", "acc")}))
+                m_val = metrics_at(data["y_val"], p_val, t)
+                sweeps.append({
+                    "model": name,
+                    "seed": seed,
+                    "threshold": t,
+                    "precision": m_val["precision"],
+                    "recall": m_val["recall"],
+                    "f1": m_val["f1"],
+                    "acc": m_val["acc"],
+                })
+
             print(f"    hold acc={m_hold['acc']:.4f} rec={m_hold['recall']:.4f} | "
                   f"test acc={m_test['acc']:.4f} rec={m_test['recall']:.4f} auc={m_test['auc']:.4f}")
 
-            if seed == SEEDS[0]:                      # reference run: curves + confusion matrices
+            if seed == SEEDS[0]:  # reference run: save artifacts, curves, and confusion matrices
                 plot_history(hist, name)
                 plot_confusion(m_hold, name, "holdout")
                 plot_confusion(m_test, name, "test")
+
                 for split, y_true, p in [("holdout", data["y_hold"], p_hold),
                                          ("test", y_test, p_test)]:
                     rep = classification_report(y_true, (p >= 0.5).astype(int),
                                                 target_names=["Normal", "Attack"], digits=4)
                     with open(os.path.join(OUT_DIR, f"class_report_{name}_{split}.txt"), "w") as fh:
                         fh.write(rep)
+
                 if name == "paper_mlp":
+                    os.makedirs("artifacts", exist_ok=True)
+                    model.save(os.path.join("artifacts", "paper_mlp.keras"))
+                    joblib.dump(preprocessor, os.path.join("artifacts", "preprocessor.joblib"))
                     model.summary()
 
-    df = pd.DataFrame(rows)
-    df.to_csv(os.path.join(OUT_DIR, "all_runs.csv"), index=False)
-    metric_cols = ["acc", "precision", "recall", "f1", "auc"]
-    summary = df.groupby(["model", "split"])[metric_cols].agg(["mean", "std"]).round(4)
-    summary.to_csv(os.path.join(OUT_DIR, "summary_mean_std.csv"))
-    print("\n=== Mean / std over seeds ===")
-    print(summary.to_string())
-
-    sw = pd.DataFrame(sweeps).groupby(["model", "threshold"])[
-        ["precision", "recall", "f1", "acc"]].mean().round(4)
-    sw.to_csv(os.path.join(OUT_DIR, "threshold_sweep_val.csv"))
-    print("\n=== Threshold sweep on validation (mean over seeds) ===")
-    print(sw.to_string())
-
-    with open(os.path.join(OUT_DIR, "config.json"), "w") as f:
-        json.dump(dict(seeds=SEEDS, split_seed=SPLIT_SEED, dedup_train=DEDUP_TRAIN,
-                       class_weight=class_weight, batch_size=BATCH_SIZE, lr=LR, l2=L2,
-                       leaky_alpha=LEAKY_ALPHA, max_epochs=MAX_EPOCHS), f, indent=2)
+    save_summaries(rows, sweeps, class_weight)
 
 
 if __name__ == "__main__":
-    main()    
+    main()
