@@ -19,9 +19,9 @@ import tensorflow as tf
 from tensorflow import keras
 from tensorflow.keras import layers, regularizers
 
-# --------------------------------------------------------------------------
+
 # Configuration
-# --------------------------------------------------------------------------
+
 DATA_DIR = os.environ.get("DATA_DIR", "data")
 OUT_DIR = os.environ.get("OUT_DIR", "results")
 SEEDS = [int(s) for s in os.environ.get("SEEDS", "42,1,2,3,4").split(",")]
@@ -80,9 +80,9 @@ def split_and_preprocess(X_full, y_full, X_test):
           (y_tr.mean(), y_val.mean(), y_hold.mean()))
     return data, pre
 
-# --------------------------------------------------------------------------
+
 # Models
-# --------------------------------------------------------------------------
+
 def build_paper_mlp(input_dim):
     """256-128-64-32 MLP. Dense(+L2) -> BN -> LeakyReLU -> Dropout (first 3 blocks)."""
     reg = lambda: regularizers.l2(L2)
@@ -125,9 +125,9 @@ def train_model(builder, data, seed, class_weight):
     return model, hist.history
 
 
-# --------------------------------------------------------------------------
+
 # Evaluation
-# --------------------------------------------------------------------------
+
 def metrics_at(y, p, thr=0.5):
     pred = (p >= thr).astype(int)
     tn, fp, fn, tp = confusion_matrix(y, pred, labels=[0, 1]).ravel()
@@ -164,9 +164,8 @@ dpi=150)
 
 
 
-# --------------------------------------------------------------------------
 # Main
-# --------------------------------------------------------------------------
+
 def main():
     X_full, y_full, X_test, y_test = load_data()
     data, preprocessor = split_and_preprocess(X_full, y_full, X_test)

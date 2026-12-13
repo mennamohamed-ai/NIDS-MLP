@@ -1,0 +1,16 @@
+{
+  "seeds": [
+    42
+  ],
+  "split_seed": 42,
+  "dedup_train": true,
+  "class_weight": {
+    "0": 1.0381576411640008,
+    "1": 0.9645478961504028
+  },
+  "batch_size": 256,
+  "lr": 0.001,
+  "l2": 0.001,
+  "leaky_alpha": 0.3,
+  "max_epochs": 100
+}
